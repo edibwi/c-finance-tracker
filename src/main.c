@@ -7,7 +7,11 @@ int main(void) {
     
     // Initialize the application
     ensure_data_directories_exist();
-    initialize_default_categories();
+    ErrorCode init_result = initialize_default_categories();
+    if (init_result != SUCCESS) {
+        print_error(init_result, "initialize_default_categories");
+        printf("Warning: Could not initialize default categories.\n");
+    }
     
     int choice;
     do {
