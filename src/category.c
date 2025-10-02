@@ -45,15 +45,17 @@ void manage_categories(void) {
     } while (choice != 0);
 }
 
-void add_category(void) {
+ErrorCode add_category(void) {
     printf("\n=== ADD CATEGORY ===\n");
     
     Category new_category;
+    memset(&new_category, 0, sizeof(Category));
+    
     get_user_input_string("Enter category name: ", new_category.name, sizeof(new_category.name));
     
     if (!validate_category_name(new_category.name)) {
         printf("Invalid category name. Use only letters, numbers, spaces, hyphens, and underscores.\n");
-        return;
+        return ERROR_INVALID_INPUT;
     }
     
     printf("Category type:\n");
@@ -64,32 +66,48 @@ void add_category(void) {
     new_category.is_default = 0;
     
     // Load existing categories
-    int category_count;
-    Category* categories = load_categories(&category_count);
+    int category_count = 0;
+    Category* categories = NULL;
+    ErrorCode result = load_categories(&categories, &category_count);
+    
+    if (result != SUCCESS) {
+        print_error(result, "load_categories");
+        SAFE_FREE(categories);
+        return result;
+    }
     
     // Check if category already exists
     for (int i = 0; i < category_count; i++) {
         if (strcmp(categories[i].name, new_category.name) == 0 && 
             categories[i].type == new_category.type) {
             printf("Category already exists!\n");
-            free(categories);
-            return;
+            SAFE_FREE(categories);
+            return ERROR_DATA_CORRUPTION;
         }
     }
     
     // Add new category
     if (category_count < MAX_CATEGORIES) {
-        categories = realloc(categories, (category_count + 1) * sizeof(Category));
+        SAFE_REALLOC(categories, Category, category_count + 1);
         categories[category_count] = new_category;
         category_count++;
         
-        save_categories(categories, category_count);
+        result = save_categories(categories, category_count);
+        if (result != SUCCESS) {
+            print_error(result, "save_categories");
+            SAFE_FREE(categories);
+            return result;
+        }
+        
         printf("Category '%s' added successfully!\n", new_category.name);
     } else {
         printf("Maximum number of categories reached!\n");
+        SAFE_FREE(categories);
+        return ERROR_BUFFER_OVERFLOW;
     }
     
-    free(categories);
+    SAFE_FREE(categories);
+    return SUCCESS;
 }
 
 void view_categories(void) {
@@ -170,13 +188,17 @@ void delete_category(void) {
     free(categories);
 }
 
-Category* load_categories(int* count) {
+ErrorCode load_categories(Category** categories, int* count) {
+    if (categories == NULL || count == NULL) {
+        return ERROR_NULL_POINTER;
+    }
+    
     *count = 0;
-    Category* categories = NULL;
+    *categories = NULL;
     
     FILE* file = fopen("data/categories.csv", "r");
-    if (!file) {
-        return categories;
+    if (file == NULL) {
+        return handle_file_error(file, "data/categories.csv", "open for reading");
     }
     
     char line[MAX_STRING_LENGTH];
@@ -187,10 +209,11 @@ Category* load_categories(int* count) {
         }
     }
     
-    categories = malloc(MAX_CATEGORIES * sizeof(Category));
+    SAFE_MALLOC(*categories, Category, MAX_CATEGORIES);
     
     while (fgets(line, sizeof(line), file) && *count < MAX_CATEGORIES) {
         Category category;
+        memset(&category, 0, sizeof(Category));
         char type_str[10];
         int is_default_int;
         
@@ -198,74 +221,110 @@ Category* load_categories(int* count) {
                    category.name, type_str, &is_default_int) == 3) {
             category.type = (strcmp(type_str, "income") == 0) ? INCOME : EXPENSE;
             category.is_default = is_default_int;
-            categories[*count] = category;
+            (*categories)[*count] = category;
             (*count)++;
         }
     }
     
     fclose(file);
-    return categories;
+    return SUCCESS;
 }
 
-void save_categories(Category* categories, int count) {
-    FILE* file = fopen("data/categories.csv", "w");
-    if (!file) {
-        printf("Error: Could not save categories.\n");
-        return;
+ErrorCode save_categories(const Category* categories, int count) {
+    if (categories == NULL || count < 0) {
+        return ERROR_NULL_POINTER;
     }
     
-    fprintf(file, "name,type,is_default\n");
+    FILE* file = fopen("data/categories.csv", "w");
+    if (file == NULL) {
+        return handle_file_error(file, "data/categories.csv", "open for writing");
+    }
+    
+    if (fprintf(file, "name,type,is_default\n") < 0) {
+        fclose(file);
+        return ERROR_FILE_ACCESS;
+    }
     
     for (int i = 0; i < count; i++) {
-        fprintf(file, "%s,%s,%d\n",
-                categories[i].name,
-                (categories[i].type == INCOME) ? "income" : "expense",
-                categories[i].is_default);
+        int result = fprintf(file, "%s,%s,%d\n",
+                           categories[i].name,
+                           (categories[i].type == INCOME) ? "income" : "expense",
+                           categories[i].is_default);
+        if (result < 0) {
+            fclose(file);
+            return ERROR_FILE_ACCESS;
+        }
     }
     
-    fclose(file);
+    if (fclose(file) != 0) {
+        return ERROR_FILE_ACCESS;
+    }
+    
+    return SUCCESS;
 }
 
-void initialize_default_categories(void) {
+ErrorCode initialize_default_categories(void) {
     if (file_exists("data/categories.csv")) {
-        return;  // Categories already initialized
+        return SUCCESS;  // Categories already initialized
     }
     
     FILE* file = fopen("data/categories.csv", "w");
-    if (!file) {
-        printf("Error: Could not create categories file.\n");
-        return;
+    if (file == NULL) {
+        return handle_file_error(file, "data/categories.csv", "create");
     }
     
-    fprintf(file, "name,type,is_default\n");
+    if (fprintf(file, "name,type,is_default\n") < 0) {
+        fclose(file);
+        return ERROR_FILE_ACCESS;
+    }
     
     // Add default income categories
     int num_income = sizeof(default_income_categories) / sizeof(default_income_categories[0]);
     for (int i = 0; i < num_income; i++) {
-        fprintf(file, "%s,income,1\n", default_income_categories[i]);
+        if (fprintf(file, "%s,income,1\n", default_income_categories[i]) < 0) {
+            fclose(file);
+            return ERROR_FILE_ACCESS;
+        }
     }
     
     // Add default expense categories
     int num_expense = sizeof(default_expense_categories) / sizeof(default_expense_categories[0]);
     for (int i = 0; i < num_expense; i++) {
-        fprintf(file, "%s,expense,1\n", default_expense_categories[i]);
+        if (fprintf(file, "%s,expense,1\n", default_expense_categories[i]) < 0) {
+            fclose(file);
+            return ERROR_FILE_ACCESS;
+        }
     }
     
-    fclose(file);
+    if (fclose(file) != 0) {
+        return ERROR_FILE_ACCESS;
+    }
+    
+    return SUCCESS;
 }
 
 int is_valid_category(const char* category_name, TransactionType type) {
-    int category_count;
-    Category* categories = load_categories(&category_count);
+    if (category_name == NULL) {
+        return 0;
+    }
+    
+    int category_count = 0;
+    Category* categories = NULL;
+    ErrorCode result = load_categories(&categories, &category_count);
+    
+    if (result != SUCCESS) {
+        SAFE_FREE(categories);
+        return 0;
+    }
     
     for (int i = 0; i < category_count; i++) {
         if (strcmp(categories[i].name, category_name) == 0 && 
             categories[i].type == type) {
-            free(categories);
+            SAFE_FREE(categories);
             return 1;
         }
     }
     
-    free(categories);
+    SAFE_FREE(categories);
     return 0;
 }

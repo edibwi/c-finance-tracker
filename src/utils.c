@@ -48,8 +48,12 @@ double get_user_input_double(const char* prompt, double min, double max) {
 }
 
 void get_user_input_string(const char* prompt, char* buffer, int max_length) {
+    if (buffer == NULL || max_length <= 0) {
+        return;
+    }
+    
     do {
-        printf("%s", prompt);
+        printf("%s", prompt ? prompt : "Enter input: ");
         if (fgets(buffer, max_length, stdin) != NULL) {
             // Remove newline character if present
             size_t len = strlen(buffer);
@@ -62,6 +66,10 @@ void get_user_input_string(const char* prompt, char* buffer, int max_length) {
             }
         }
         printf("Invalid input. Please enter a non-empty string.\n");
+        
+        // Clear any remaining input in the buffer
+        int c;
+        while ((c = getchar()) != '\n' && c != EOF);
     } while (1);
 }
 
@@ -161,7 +169,7 @@ int validate_date_string(const char* date_string) {
 }
 
 int validate_category_name(const char* category_name) {
-    if (strlen(category_name) == 0 || strlen(category_name) >= MAX_CATEGORY_NAME) {
+    if (category_name == NULL || strlen(category_name) == 0 || strlen(category_name) >= MAX_CATEGORY_NAME) {
         return 0;
     }
     
@@ -174,4 +182,42 @@ int validate_category_name(const char* category_name) {
     }
     
     return 1;
+}
+
+// Error handling functions
+void print_error(ErrorCode error, const char* function_name) {
+    fprintf(stderr, "Error in %s: %s\n", 
+            function_name ? function_name : "unknown", 
+            error_to_string(error));
+}
+
+const char* error_to_string(ErrorCode error) {
+    switch (error) {
+        case SUCCESS:
+            return "Success";
+        case ERROR_MEMORY_ALLOCATION:
+            return "Memory allocation failed";
+        case ERROR_FILE_ACCESS:
+            return "File access error";
+        case ERROR_INVALID_INPUT:
+            return "Invalid input provided";
+        case ERROR_DATA_CORRUPTION:
+            return "Data corruption detected";
+        case ERROR_BUFFER_OVERFLOW:
+            return "Buffer overflow prevented";
+        case ERROR_NULL_POINTER:
+            return "Null pointer error";
+        default:
+            return "Unknown error";
+    }
+}
+
+ErrorCode handle_file_error(FILE* file, const char* filename, const char* operation) {
+    if (file == NULL) {
+        fprintf(stderr, "Failed to %s file: %s\n", 
+                operation ? operation : "access", 
+                filename ? filename : "unknown");
+        return ERROR_FILE_ACCESS;
+    }
+    return SUCCESS;
 }

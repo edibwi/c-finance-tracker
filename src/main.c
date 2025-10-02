@@ -43,18 +43,20 @@ void display_main_menu(void) {
 }
 
 void process_menu_choice(int choice) {
+    ErrorCode result = SUCCESS;
+    
     switch (choice) {
         case 1:
-            add_transaction();
+            result = add_transaction();
             break;
         case 2:
-            view_transactions();
+            result = view_transactions();
             break;
         case 3:
-            edit_transaction();
+            result = edit_transaction();
             break;
         case 4:
-            delete_transaction();
+            result = delete_transaction();
             break;
         case 5:
             generate_reports_menu();
@@ -63,7 +65,7 @@ void process_menu_choice(int choice) {
             display_charts_menu();
             break;
         case 7:
-            manage_categories();
+            result = manage_categories();
             break;
         case 8:
             printf("=== BACKUP/RESTORE ===\n");
@@ -81,5 +83,11 @@ void process_menu_choice(int choice) {
         default:
             printf("Invalid choice. Please try again.\n");
             break;
+    }
+    
+    // Handle errors from menu operations
+    if (result != SUCCESS) {
+        print_error(result, "menu operation");
+        printf("Operation failed. Please try again.\n");
     }
 }

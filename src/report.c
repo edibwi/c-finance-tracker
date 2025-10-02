@@ -75,12 +75,19 @@ void category_breakdown_report(void) {
     int year = get_user_input_int("Enter year: ", 1900, 2100);
     int month = get_user_input_int("Enter month (1-12): ", 1, 12);
     
-    int transaction_count;
-    Transaction* transactions = load_transactions(&transaction_count);
+    int transaction_count = 0;
+    Transaction* transactions = NULL;
+    ErrorCode result = load_transactions(&transactions, &transaction_count);
+    
+    if (result != SUCCESS) {
+        print_error(result, "load_transactions");
+        SAFE_FREE(transactions);
+        return;
+    }
     
     if (transaction_count == 0) {
         printf("No transactions found.\n");
-        free(transactions);
+        SAFE_FREE(transactions);
         return;
     }
     
@@ -169,7 +176,7 @@ void category_breakdown_report(void) {
     
     printf("\nNET SAVINGS: $%.2f\n", total_income - total_expenses);
     
-    free(transactions);
+    SAFE_FREE(transactions);
 }
 
 void savings_rate_report(void) {
@@ -308,8 +315,15 @@ void compare_periods_report(void) {
 MonthlySummary calculate_monthly_summary(int year, int month) {
     MonthlySummary summary = {year, month, 0.0, 0.0, 0.0, 0.0};
     
-    int transaction_count;
-    Transaction* transactions = load_transactions(&transaction_count);
+    int transaction_count = 0;
+    Transaction* transactions = NULL;
+    ErrorCode result = load_transactions(&transactions, &transaction_count);
+    
+    if (result != SUCCESS) {
+        print_error(result, "calculate_monthly_summary");
+        SAFE_FREE(transactions);
+        return summary; // Return empty summary on error
+    }
     
     for (int i = 0; i < transaction_count; i++) {
         if (transactions[i].date.year == year && transactions[i].date.month == month) {
@@ -325,6 +339,6 @@ MonthlySummary calculate_monthly_summary(int year, int month) {
     summary.savings_rate = (summary.total_income > 0) ? 
                           (summary.savings / summary.total_income * 100) : 0;
     
-    free(transactions);
+    SAFE_FREE(transactions);
     return summary;
 }
