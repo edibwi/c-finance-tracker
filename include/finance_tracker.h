@@ -15,6 +15,56 @@
 #define MAX_CATEGORY_NAME 50
 #define DATE_FORMAT_LENGTH 11  // "YYYY-MM-DD\0"
 
+// Error codes
+typedef enum {
+    SUCCESS = 0,
+    ERROR_MEMORY_ALLOCATION = -1,
+    ERROR_FILE_ACCESS = -2,
+    ERROR_INVALID_INPUT = -3,
+    ERROR_DATA_CORRUPTION = -4,
+    ERROR_BUFFER_OVERFLOW = -5,
+    ERROR_NULL_POINTER = -6
+} ErrorCode;
+
+// Safe memory allocation macros
+#define SAFE_MALLOC(ptr, type, count) do { \
+    ptr = malloc(sizeof(type) * (count)); \
+    if (ptr == NULL) { \
+        fprintf(stderr, "Memory allocation failed at %s:%d\n", __FILE__, __LINE__); \
+        return ERROR_MEMORY_ALLOCATION; \
+    } \
+} while(0)
+
+#define SAFE_REALLOC(ptr, type, count) do { \
+    type* temp = realloc(ptr, sizeof(type) * (count)); \
+    if (temp == NULL) { \
+        fprintf(stderr, "Memory reallocation failed at %s:%d\n", __FILE__, __LINE__); \
+        free(ptr); \
+        return ERROR_MEMORY_ALLOCATION; \
+    } \
+    ptr = temp; \
+} while(0)
+
+#define SAFE_FREE(ptr) do { \
+    if (ptr != NULL) { \
+        free(ptr); \
+        ptr = NULL; \
+    } \
+} while(0)
+
+// Safe string operations
+#define SAFE_STRNCPY(dest, src, size) do { \
+    strncpy(dest, src, (size) - 1); \
+    dest[(size) - 1] = '\0'; \
+} while(0)
+
+#define SAFE_STRNCAT(dest, src, size) do { \
+    size_t current_len = strlen(dest); \
+    if (current_len < (size) - 1) { \
+        strncat(dest, src, (size) - current_len - 1); \
+    } \
+} while(0)
+
 // Transaction types
 typedef enum {
     INCOME,
@@ -62,23 +112,23 @@ void display_main_menu(void);
 void process_menu_choice(int choice);
 
 // Transaction management functions
-void add_transaction(void);
-void view_transactions(void);
-void edit_transaction(void);
-void delete_transaction(void);
-Transaction* load_transactions(int* count);
-void save_transaction(Transaction* transaction);
-void save_all_transactions(Transaction* transactions, int count);
-int validate_transaction(Transaction* transaction);
+ErrorCode add_transaction(void);
+ErrorCode view_transactions(void);
+ErrorCode edit_transaction(void);
+ErrorCode delete_transaction(void);
+ErrorCode load_transactions(Transaction** transactions, int* count);
+ErrorCode save_transaction(const Transaction* transaction);
+ErrorCode save_all_transactions(const Transaction* transactions, int count);
+int validate_transaction(const Transaction* transaction);
 
 // Category management functions
-void manage_categories(void);
-void add_category(void);
-void view_categories(void);
-void delete_category(void);
-Category* load_categories(int* count);
-void save_categories(Category* categories, int count);
-void initialize_default_categories(void);
+ErrorCode manage_categories(void);
+ErrorCode add_category(void);
+ErrorCode view_categories(void);
+ErrorCode delete_category(void);
+ErrorCode load_categories(Category** categories, int* count);
+ErrorCode save_categories(const Category* categories, int count);
+ErrorCode initialize_default_categories(void);
 int is_valid_category(const char* category_name, TransactionType type);
 
 // Report functions
@@ -122,5 +172,10 @@ void format_currency(double amount, char* buffer);
 int validate_amount(double amount);
 int validate_date_string(const char* date_string);
 int validate_category_name(const char* category_name);
+
+// Error handling functions
+void print_error(ErrorCode error, const char* function_name);
+const char* error_to_string(ErrorCode error);
+ErrorCode handle_file_error(FILE* file, const char* filename, const char* operation);
 
 #endif // FINANCE_TRACKER_H

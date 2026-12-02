@@ -2,10 +2,11 @@
 
 static int next_transaction_id = 1;
 
-void add_transaction(void) {
+ErrorCode add_transaction(void) {
     printf("\n=== ADD TRANSACTION ===\n");
     
     Transaction transaction;
+    memset(&transaction, 0, sizeof(Transaction));
     transaction.id = next_transaction_id++;
     
     // Get transaction details from user
@@ -21,8 +22,20 @@ void add_transaction(void) {
     
     // Show available categories
     printf("\nAvailable categories:\n");
-    int category_count;
-    Category* categories = load_categories(&category_count);
+    int category_count = 0;
+    Category* categories = NULL;
+    ErrorCode result = load_categories(&categories, &category_count);
+    
+    if (result != SUCCESS) {
+        print_error(result, "load_categories");
+        return result;
+    }
+    
+    if (categories == NULL || category_count == 0) {
+        printf("No categories available. Please add categories first.\n");
+        SAFE_FREE(categories);
+        return ERROR_DATA_CORRUPTION;
+    }
     
     int category_display_count = 0;
     for (int i = 0; i < category_count; i++) {
@@ -33,31 +46,43 @@ void add_transaction(void) {
     
     if (category_display_count == 0) {
         printf("No categories available for this transaction type.\n");
-        free(categories);
-        return;
+        SAFE_FREE(categories);
+        return ERROR_DATA_CORRUPTION;
     }
     
     int category_choice = get_user_input_int("Choose category: ", 1, category_display_count);
     
     // Find the selected category
     int current_category = 0;
+    int category_found = 0;
     for (int i = 0; i < category_count; i++) {
         if (categories[i].type == transaction.type) {
             current_category++;
             if (current_category == category_choice) {
-                strcpy(transaction.category, categories[i].name);
+                SAFE_STRNCPY(transaction.category, categories[i].name, sizeof(transaction.category));
+                category_found = 1;
                 break;
             }
         }
     }
     
-    free(categories);
+    SAFE_FREE(categories);
+    
+    if (!category_found) {
+        printf("Error: Invalid category selection.\n");
+        return ERROR_INVALID_INPUT;
+    }
     
     get_user_input_string("Enter description: ", transaction.description, sizeof(transaction.description));
     
     // Validate and save transaction
     if (validate_transaction(&transaction)) {
-        save_transaction(&transaction);
+        result = save_transaction(&transaction);
+        if (result != SUCCESS) {
+            print_error(result, "save_transaction");
+            return result;
+        }
+        
         printf("Transaction added successfully!\n");
         printf("ID: %d\n", transaction.id);
         char date_str[DATE_FORMAT_LENGTH];
@@ -69,10 +94,13 @@ void add_transaction(void) {
         printf("Description: %s\n", transaction.description);
     } else {
         printf("Invalid transaction data. Transaction not saved.\n");
+        return ERROR_INVALID_INPUT;
     }
+    
+    return SUCCESS;
 }
 
-void view_transactions(void) {
+ErrorCode view_transactions(void) {
     printf("\n=== VIEW TRANSACTIONS ===\n");
     
     printf("View options:\n");
@@ -82,13 +110,20 @@ void view_transactions(void) {
     
     int choice = get_user_input_int("Choose option: ", 1, 3);
     
-    int transaction_count;
-    Transaction* transactions = load_transactions(&transaction_count);
+    int transaction_count = 0;
+    Transaction* transactions = NULL;
+    ErrorCode result = load_transactions(&transactions, &transaction_count);
     
-    if (transaction_count == 0) {
+    if (result != SUCCESS) {
+        print_error(result, "load_transactions");
+        SAFE_FREE(transactions);
+        return result;
+    }
+    
+    if (transaction_count == 0 || transactions == NULL) {
         printf("No transactions found.\n");
-        free(transactions);
-        return;
+        SAFE_FREE(transactions);
+        return SUCCESS;
     }
     
     time_t now = time(NULL);
@@ -149,7 +184,8 @@ void view_transactions(void) {
     printf("Total Expenses: $%.2f\n", total_expenses);
     printf("Net Income: $%.2f\n", total_income - total_expenses);
     
-    free(transactions);
+    SAFE_FREE(transactions);
+    return SUCCESS;
 }
 
 void edit_transaction(void) {
@@ -316,16 +352,20 @@ void delete_transaction(void) {
     free(transactions);
 }
 
-Transaction* load_transactions(int* count) {
+ErrorCode load_transactions(Transaction** transactions, int* count) {
+    if (transactions == NULL || count == NULL) {
+        return ERROR_NULL_POINTER;
+    }
+    
     *count = 0;
-    Transaction* transactions = malloc(MAX_TRANSACTIONS * sizeof(Transaction));
+    *transactions = NULL;
+    
+    // Allocate memory for transactions
+    SAFE_MALLOC(*transactions, Transaction, MAX_TRANSACTIONS);
     
     // Load transactions from all monthly files
     // For simplicity, we'll load from all files in the transactions directory
     // In a more sophisticated implementation, you might want to specify date ranges
-    
-    char filename_pattern[] = "data/transactions/";
-    // This is a simplified version - in a real implementation, you'd scan the directory
     
     // For now, let's load from current year's files
     time_t now = time(NULL);
@@ -334,73 +374,97 @@ Transaction* load_transactions(int* count) {
     
     for (int month = 1; month <= 12; month++) {
         char* filename = get_transaction_filename(current_year, month);
-        FILE* file = fopen(filename, "r");
-        
-        if (file) {
-            char line[MAX_STRING_LENGTH];
-            // Skip header line
-            if (fgets(line, sizeof(line), file)) {
-                if (strncmp(line, "id,date,amount", 13) != 0) {
-                    rewind(file);  // No header, go back to start
-                }
-            }
-            
-            while (fgets(line, sizeof(line), file) && *count < MAX_TRANSACTIONS) {
-                Transaction transaction;
-                char date_str[DATE_FORMAT_LENGTH];
-                char type_str[10];
-                
-                if (sscanf(line, "%d,%10[^,],%lf,%49[^,],%9[^,],%99[^\n]",
-                          &transaction.id, date_str, &transaction.amount,
-                          transaction.category, type_str, transaction.description) == 6) {
-                    
-                    transaction.date = string_to_date(date_str);
-                    transaction.type = (strcmp(type_str, "income") == 0) ? INCOME : EXPENSE;
-                    
-                    transactions[*count] = transaction;
-                    (*count)++;
-                    
-                    // Update next_transaction_id to avoid duplicates
-                    if (transaction.id >= next_transaction_id) {
-                        next_transaction_id = transaction.id + 1;
-                    }
-                }
-            }
-            fclose(file);
+        if (filename == NULL) {
+            continue;  // Skip this month if filename generation failed
         }
+        
+        FILE* file = fopen(filename, "r");
+        if (file == NULL) {
+            continue;  // File doesn't exist, skip
+        }
+        
+        char line[MAX_STRING_LENGTH];
+        // Skip header line
+        if (fgets(line, sizeof(line), file)) {
+            if (strncmp(line, "id,date,amount", 13) != 0) {
+                rewind(file);  // No header, go back to start
+            }
+        }
+        
+        while (fgets(line, sizeof(line), file) && *count < MAX_TRANSACTIONS) {
+            Transaction transaction;
+            memset(&transaction, 0, sizeof(Transaction));
+            char date_str[DATE_FORMAT_LENGTH];
+            char type_str[10];
+            
+            if (sscanf(line, "%d,%10[^,],%lf,%49[^,],%9[^,],%99[^\n]",
+                      &transaction.id, date_str, &transaction.amount,
+                      transaction.category, type_str, transaction.description) == 6) {
+                
+                transaction.date = string_to_date(date_str);
+                transaction.type = (strcmp(type_str, "income") == 0) ? INCOME : EXPENSE;
+                
+                (*transactions)[*count] = transaction;
+                (*count)++;
+                
+                // Update next_transaction_id to avoid duplicates
+                if (transaction.id >= next_transaction_id) {
+                    next_transaction_id = transaction.id + 1;
+                }
+            }
+        }
+        fclose(file);
     }
     
-    return transactions;
+    return SUCCESS;
 }
 
-void save_transaction(Transaction* transaction) {
+ErrorCode save_transaction(const Transaction* transaction) {
+    if (transaction == NULL) {
+        return ERROR_NULL_POINTER;
+    }
+    
     char* filename = get_transaction_filename(transaction->date.year, transaction->date.month);
+    if (filename == NULL) {
+        return ERROR_INVALID_INPUT;
+    }
     
     // Check if file exists to determine if we need to write header
     int write_header = !file_exists(filename);
     
     FILE* file = fopen(filename, "a");
-    if (!file) {
-        printf("Error: Could not save transaction.\n");
-        return;
+    if (file == NULL) {
+        return handle_file_error(file, filename, "open for writing");
     }
     
     if (write_header) {
-        fprintf(file, "id,date,amount,category,type,description\n");
+        if (fprintf(file, "id,date,amount,category,type,description\n") < 0) {
+            fclose(file);
+            return ERROR_FILE_ACCESS;
+        }
     }
     
     char date_str[DATE_FORMAT_LENGTH];
     date_to_string(transaction->date, date_str);
     
-    fprintf(file, "%d,%s,%.2f,%s,%s,%s\n",
-            transaction->id,
-            date_str,
-            transaction->amount,
-            transaction->category,
-            (transaction->type == INCOME) ? "income" : "expense",
-            transaction->description);
+    int result = fprintf(file, "%d,%s,%.2f,%s,%s,%s\n",
+                        transaction->id,
+                        date_str,
+                        transaction->amount,
+                        transaction->category,
+                        (transaction->type == INCOME) ? "income" : "expense",
+                        transaction->description);
     
-    fclose(file);
+    if (result < 0) {
+        fclose(file);
+        return ERROR_FILE_ACCESS;
+    }
+    
+    if (fclose(file) != 0) {
+        return ERROR_FILE_ACCESS;
+    }
+    
+    return SUCCESS;
 }
 
 void save_all_transactions(Transaction* transactions, int count) {
