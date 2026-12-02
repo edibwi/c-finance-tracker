@@ -110,19 +110,35 @@ ErrorCode add_category(void) {
     return SUCCESS;
 }
 
-void view_categories(void) {
+ErrorCode view_categories(void) {
     printf("\n=== CATEGORIES ===\n");
-    
-    int category_count;
-    Category* categories = load_categories(&category_count);
-    
+
+    int category_count = 0;
+    Category* categories = NULL;
+    ErrorCode result = load_categories(&categories, &category_count);
+
+    if (result != SUCCESS) {
+        print_error(result, "load_categories");
+        SAFE_FREE(categories);
+        return result;
+    }
+
     if (category_count == 0) {
         printf("No categories found. Initializing defaults...\n");
-        initialize_default_categories();
-        free(categories);
-        categories = load_categories(&category_count);
+        SAFE_FREE(categories);
+        result = initialize_default_categories();
+        if (result != SUCCESS) {
+            print_error(result, "initialize_default_categories");
+            return result;
+        }
+        result = load_categories(&categories, &category_count);
+        if (result != SUCCESS) {
+            print_error(result, "load_categories");
+            SAFE_FREE(categories);
+            return result;
+        }
     }
-    
+
     printf("\nINCOME CATEGORIES:\n");
     printf("%-20s %s\n", "Category", "Default");
     printf("----------------------------------------\n");
@@ -132,7 +148,7 @@ void view_categories(void) {
                    categories[i].is_default ? "Yes" : "No");
         }
     }
-    
+
     printf("\nEXPENSE CATEGORIES:\n");
     printf("%-20s %s\n", "Category", "Default");
     printf("----------------------------------------\n");
@@ -142,50 +158,64 @@ void view_categories(void) {
                    categories[i].is_default ? "Yes" : "No");
         }
     }
-    
-    free(categories);
+
+    SAFE_FREE(categories);
+    return SUCCESS;
 }
 
-void delete_category(void) {
+ErrorCode delete_category(void) {
     printf("\n=== DELETE CATEGORY ===\n");
-    
+
     view_categories();
-    
+
     char category_name[MAX_CATEGORY_NAME];
     get_user_input_string("Enter category name to delete: ", category_name, sizeof(category_name));
-    
-    int category_count;
-    Category* categories = load_categories(&category_count);
-    
+
+    int category_count = 0;
+    Category* categories = NULL;
+    ErrorCode result = load_categories(&categories, &category_count);
+
+    if (result != SUCCESS) {
+        print_error(result, "load_categories");
+        SAFE_FREE(categories);
+        return result;
+    }
+
     int found_index = -1;
     for (int i = 0; i < category_count; i++) {
         if (strcmp(categories[i].name, category_name) == 0) {
             if (categories[i].is_default) {
                 printf("Cannot delete default category '%s'\n", category_name);
-                free(categories);
-                return;
+                SAFE_FREE(categories);
+                return ERROR_INVALID_INPUT;
             }
             found_index = i;
             break;
         }
     }
-    
+
     if (found_index == -1) {
         printf("Category '%s' not found.\n", category_name);
-        free(categories);
-        return;
+        SAFE_FREE(categories);
+        return ERROR_INVALID_INPUT;
     }
-    
+
     // Remove category by shifting array
     for (int i = found_index; i < category_count - 1; i++) {
         categories[i] = categories[i + 1];
     }
     category_count--;
-    
-    save_categories(categories, category_count);
+
+    result = save_categories(categories, category_count);
+    if (result != SUCCESS) {
+        print_error(result, "save_categories");
+        SAFE_FREE(categories);
+        return result;
+    }
     printf("Category '%s' deleted successfully!\n", category_name);
-    
-    free(categories);
+
+    SAFE_FREE(categories);
+    return SUCCESS;
 }
 
 ErrorCode load_categories(Category** categories, int* count) {
